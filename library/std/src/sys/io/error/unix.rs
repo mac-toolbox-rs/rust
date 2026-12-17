@@ -3,11 +3,20 @@ use crate::ffi::c_int;
 use crate::ffi::{CStr, c_char};
 use crate::{fmt, io};
 
-// A/UX has no threads and no function for this: `errno` is a plain variable. So is the
-// classic Mac OS C library's (picolibc with a global errno; threads are cooperative).
-#[cfg(any(target_os = "aux", target_os = "macosclassic"))]
+// A/UX has no threads and no function for this: `errno` is a plain variable.
+#[cfg(target_os = "aux")]
 pub fn errno_location() -> *mut c_int {
     &raw mut libc::errno
+}
+
+// Classic Mac OS: the C library's errno is a function, one errno per thread (on PowerPC each
+// Multiprocessing Services task has its own; on 68k, where threads are cooperative, it is one
+// variable).
+#[cfg(target_os = "macosclassic")]
+unsafe extern "C" {
+    #[link_name = "__mac_errno_location"]
+    #[unsafe(ffi_const)]
+    pub safe fn errno_location() -> *mut c_int;
 }
 
 unsafe extern "C" {
