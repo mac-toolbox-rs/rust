@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::{io, iter, slice};
 
 use object::read::archive::ArchiveFile;
-use object::{Object, ObjectSection};
+use object::{Object, ObjectSection, ObjectSymbol};
 use rustc_codegen_ssa::back::lto::{SerializedModule, ThinModule, ThinShared};
 use rustc_codegen_ssa::back::rmeta_link;
 use rustc_codegen_ssa::back::write::{
@@ -145,11 +145,31 @@ fn get_bitcode_slice_from_object_data<'a>(
     let obj =
         object::File::parse(obj).map_err(|err| LtoBitcodeFromRlib { err: err.to_string() })?;
 
-    let section = obj
-        .section_by_name(section_name)
-        .ok_or_else(|| LtoBitcodeFromRlib { err: format!("Can't find section {section_name}") })?;
+    if let Some(section) = obj.section_by_name(section_name) {
+        return section.data().map_err(|err| LtoBitcodeFromRlib { err: err.to_string() });
+    }
 
-    section.data().map_err(|err| LtoBitcodeFromRlib { err: err.to_string() })
+    // XCOFF has no sections of arbitrary names: LLVM puts a global placed in ".ipa" (see
+    // `embed_bitcode`) into a csect of that name, in `.text` or `.data`. Find it by its symbol.
+    if obj.format() == object::BinaryFormat::Xcoff
+        && let Some(symbol) = obj.symbols().find(|symbol| symbol.name() == Ok(section_name))
+        && let Some(index) = symbol.section_index()
+    {
+        let section = obj
+            .section_by_index(index)
+            .map_err(|err| LtoBitcodeFromRlib { err: err.to_string() })?;
+        let data = section.data().map_err(|err| LtoBitcodeFromRlib { err: err.to_string() })?;
+        let start = symbol.address().checked_sub(section.address());
+        return start
+            .and_then(|start| {
+                data.get(usize::try_from(start).ok()?..)?.get(..symbol.size() as usize)
+            })
+            .ok_or_else(|| LtoBitcodeFromRlib {
+                err: format!("csect {section_name} lies outside its section"),
+            });
+    }
+
+    Err(LtoBitcodeFromRlib { err: format!("Can't find section {section_name}") })
 }
 
 /// Performs fat LTO by merging all modules into a single one and returning it
