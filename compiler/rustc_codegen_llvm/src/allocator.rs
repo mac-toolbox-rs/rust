@@ -3,6 +3,7 @@ use rustc_ast::expand::allocator::{
     AllocatorMethod, AllocatorTy, NO_ALLOC_SHIM_IS_UNSTABLE, SpecialAllocatorMethod,
     default_fn_name, global_fn_name,
 };
+use rustc_codegen_ssa::base::{allocator_kind_for_codegen, needs_eh_personality_stub};
 use rustc_codegen_ssa::traits::BaseTypeCodegenMethods as _;
 use rustc_middle::middle::codegen_fn_attrs::{CodegenFnAttrFlags, CodegenFnAttrs};
 use rustc_middle::ty::TyCtxt;
@@ -87,23 +88,64 @@ pub(crate) unsafe fn codegen(
         );
     }
 
-    // __rust_no_alloc_shim_is_unstable_v2
-    create_wrapper_function(
-        tcx,
-        &cx,
-        &mangle_internal_symbol(tcx, NO_ALLOC_SHIM_IS_UNSTABLE),
-        None,
-        &[],
-        None,
-        false,
-        &CodegenFnAttrs::new(),
-    );
+    // The module can be made for the personality routine's stand-in alone (below), without an
+    // allocator shim.
+    if allocator_kind_for_codegen(tcx).is_some() {
+        // __rust_no_alloc_shim_is_unstable_v2
+        create_wrapper_function(
+            tcx,
+            &cx,
+            &mangle_internal_symbol(tcx, NO_ALLOC_SHIM_IS_UNSTABLE),
+            None,
+            &[],
+            None,
+            false,
+            &CodegenFnAttrs::new(),
+        );
+    }
+
+    if needs_eh_personality_stub(tcx) {
+        create_eh_personality_stub(tcx, &cx);
+    }
 
     if tcx.sess.opts.debuginfo != DebugInfo::None {
         let dbg_cx = debuginfo::CodegenUnitDebugContext::new(cx.llmod, tcx.sess);
         debuginfo::metadata::build_compile_unit_di_node(tcx, module_name, &dbg_cx);
         dbg_cx.finalize();
     }
+}
+
+/// A weak `rust_eh_personality` that traps, for a program built with panic=abort without std
+/// over crates built with panic=unwind (see `needs_eh_personality_stub`). It is declared as
+/// the landing pads of those crates name it.
+fn create_eh_personality_stub<'ll>(tcx: TyCtxt<'_>, cx: &SimpleCx<'ll>) {
+    let ty = cx.type_variadic_func(&[], cx.type_i32());
+    let llfn = declare_simple_fn(
+        cx,
+        &rustc_symbol_mangling::eh_personality_symbol(tcx),
+        llvm::CallConv::CCallConv,
+        llvm::UnnamedAddr::Global,
+        llvm::Visibility::from_generic(tcx.sess.default_visibility()),
+        ty,
+    );
+    llvm::set_linkage(llfn, llvm::Linkage::WeakAnyLinkage);
+    llfn_attrs_from_instance(cx, tcx, llfn, &CodegenFnAttrs::new(), None, None);
+    let no_return = llvm::AttributeKind::NoReturn.create_attr(cx.llcx);
+    attributes::apply_to_llfn(llfn, llvm::AttributePlace::Function, &[no_return]);
+
+    let llbb = unsafe { llvm::LLVMAppendBasicBlockInContext(cx.llcx, llfn, c"entry".as_ptr()) };
+    let mut bx = SBuilder::build(cx, llbb);
+    let trap_ty = cx.type_func(&[], cx.type_void());
+    let trap = declare_simple_fn(
+        cx,
+        "llvm.trap",
+        llvm::CallConv::CCallConv,
+        llvm::UnnamedAddr::No,
+        llvm::Visibility::Default,
+        trap_ty,
+    );
+    bx.call(trap_ty, trap, &[], None);
+    unsafe { llvm::LLVMBuildUnreachable(bx.llbuilder()) };
 }
 
 fn create_wrapper_function<'ll>(

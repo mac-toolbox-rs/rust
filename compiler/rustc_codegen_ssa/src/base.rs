@@ -32,7 +32,7 @@ use rustc_session::config::{self, EntryFnType, JobsMode};
 use rustc_span::{DUMMY_SP, Symbol, bug, span_bug};
 use rustc_structures::CrateType;
 use rustc_symbol_mangling::mangle_internal_symbol;
-use rustc_target::spec::{Arch, Os, Target as TargetSpec};
+use rustc_target::spec::{Arch, Os, PanicStrategy, Target as TargetSpec};
 use rustc_trait_selection::infer::{BoundRegionConversionTime, TyCtxtInferExt};
 use rustc_trait_selection::traits::{ObligationCause, ObligationCtxt};
 use tracing::{debug, info};
@@ -689,6 +689,40 @@ pub(crate) fn needs_allocator_shim_for_linking(
     !any_dynamic_crate
 }
 
+/// Whether this crate has to define the personality routine itself, as a stand-in that is
+/// never called: an executable built with panic=abort and without std (which defines the
+/// routine), over crates built with panic=unwind, such as the `core`, `alloc` and
+/// `compiler_builtins` of a sysroot built for unwinding. Their landing pads name
+/// `rust_eh_personality` in the unwind tables (on ELF, in the CIE of a function that has one,
+/// such as `core::panicking::panic_nounwind_fmt`), so the link fails without a definition.
+/// Nothing in such a program can start unwinding (its panics abort), so the routine is never
+/// called; the stand-in traps if it is. It is weak, and goes in the allocator shim's module.
+pub fn needs_eh_personality_stub(tcx: TyCtxt<'_>) -> bool {
+    let target = &tcx.sess.target;
+    if tcx.sess.panic_strategy() == PanicStrategy::Unwind
+        || wants_msvc_seh(target)
+        || wants_wasm_eh(target)
+        || !tcx.crate_types().contains(&CrateType::Executable)
+        || tcx.lang_items().eh_personality().is_some()
+    {
+        return false;
+    }
+    // Only over crates built with panic=unwind: a crate built with panic=abort records that it
+    // requires abort; one built with panic=unwind records nothing (or that it requires unwind).
+    let Some(linked) = tcx.dependency_formats(()).get(&CrateType::Executable) else {
+        return false;
+    };
+    linked.iter_enumerated().any(|(cnum, &linkage)| {
+        cnum != LOCAL_CRATE
+            && linkage == Linkage::Static
+            && !tcx.is_panic_runtime(cnum)
+            && !matches!(
+                tcx.required_panic_strategy(cnum),
+                Some(PanicStrategy::Abort | PanicStrategy::ImmediateAbort)
+            )
+    })
+}
+
 pub fn allocator_shim_contents(tcx: TyCtxt<'_>, kind: AllocatorKind) -> Vec<AllocatorMethod> {
     let mut methods = Vec::new();
 
@@ -744,13 +778,15 @@ pub fn codegen_crate<
         }
     }
 
-    // Codegen an allocator shim, if necessary.
-    let allocator_module = if let Some(kind) = allocator_kind_for_codegen(tcx) {
+    // Codegen an allocator shim, if necessary. Its module also holds the stand-in for the
+    // personality routine (`needs_eh_personality_stub`), and is made for that alone too.
+    let allocator_kind = allocator_kind_for_codegen(tcx);
+    let allocator_module = if allocator_kind.is_some() || needs_eh_personality_stub(tcx) {
         let llmod_id = tcx.build_cgu_name(LOCAL_CRATE, &["crate"], Some("allocator")).to_string();
+        let methods = allocator_kind.map_or(Vec::new(), |kind| allocator_shim_contents(tcx, kind));
 
         tcx.sess.time("write_allocator_module", || {
-            let module =
-                backend.codegen_allocator(tcx, &llmod_id, &allocator_shim_contents(tcx, kind));
+            let module = backend.codegen_allocator(tcx, &llmod_id, &methods);
             Some(ModuleCodegen::new_allocator(llmod_id, module))
         })
     } else {
