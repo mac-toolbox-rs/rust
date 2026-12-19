@@ -179,6 +179,8 @@ pub fn available_parallelism() -> io::Result<NonZero<usize>> {
             target_os = "cygwin",
             target_os = "redox",
             target_os = "wasi",
+            // Classic Mac OS: MPProcessorsScheduled with preemptive threads, else 1.
+            target_os = "macosclassic",
         ) => {
             #[allow(unused_assignments)]
             #[allow(unused_mut)]
