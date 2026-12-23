@@ -72,6 +72,20 @@ impl<const N: usize> Simd<u8, N> {
                 #[cfg(all(target_arch = "loongarch64", target_feature = "lasx"))]
                 64 => transize(swizzle_dyn_split::<64, 32>, self, idxs),
 
+                // PowerPC AltiVec
+                #[cfg(all(
+                    any(target_arch = "powerpc", target_arch = "powerpc64"),
+                    target_feature = "altivec",
+                    target_endian = "big"
+                ))]
+                16 => transize(altivec_swizzle, self, idxs),
+                #[cfg(all(
+                    any(target_arch = "powerpc", target_arch = "powerpc64"),
+                    target_feature = "altivec",
+                    target_endian = "big"
+                ))]
+                32 => transize(swizzle_dyn_split::<32, 16>, self, idxs),
+
                 // x86, x86-64
                 #[cfg(target_feature = "ssse3")]
                 16 => transize(x86::_mm_shuffle_epi8, self, zeroing_idxs(idxs)),
@@ -160,6 +174,30 @@ fn swizzle_dyn_split<const N: usize, const HALF: usize>(
     }
 
     CombineHalves::concat_swizzle(output_low, output_high)
+}
+
+/// AltiVec's `vperm` picks from two vectors by the low five bits of each index:
+/// here the second one is zero, and every index beyond the first is made 16.
+///
+/// # Safety
+/// This requires AltiVec to work
+#[cfg(all(
+    any(target_arch = "powerpc", target_arch = "powerpc64"),
+    target_feature = "altivec",
+    target_endian = "big"
+))]
+#[inline]
+unsafe fn altivec_swizzle(bytes: Simd<u8, 16>, idxs: Simd<u8, 16>) -> Simd<u8, 16> {
+    use crate::simd::cmp::SimdOrd;
+    #[cfg(target_arch = "powerpc")]
+    use core::arch::powerpc::{vec_perm, vector_unsigned_char};
+    #[cfg(target_arch = "powerpc64")]
+    use core::arch::powerpc64::{vec_perm, vector_unsigned_char};
+    let idxs = idxs.simd_min(Simd::splat(16));
+    // SAFETY: Caller promised AltiVec support
+    unsafe {
+        vec_perm::<vector_unsigned_char>(bytes.into(), Simd::splat(0).into(), idxs.into()).into()
+    }
 }
 
 /// armv7 neon supports swizzling `u8x16` by swizzling two u8x8 blocks
