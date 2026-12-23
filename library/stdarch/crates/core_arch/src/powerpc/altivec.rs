@@ -2986,7 +2986,7 @@ mod sealed {
                 let a = transmute(a);
                 let b = simd_rem(
                     transmute(b),
-                    <t_t_s!($ty)>::splat(mem::size_of::<$ty>() as $ty * $ty::BITS as $ty),
+                    <t_t_s!($ty)>::splat($ty::BITS as $ty),
                 );
 
                 transmute($intr(a, b))

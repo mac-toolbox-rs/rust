@@ -76,6 +76,10 @@ cfg_select! {
         #[path = "os/darwin/aarch64.rs"]
         mod os;
     }
+    all(target_os = "macosclassic", target_arch = "powerpc") => {
+        #[path = "os/macosclassic.rs"]
+        mod os;
+    }
     _ => {
         #[path = "os/other.rs"]
         mod os;
