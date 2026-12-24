@@ -348,7 +348,7 @@ fn main() {
         && !target.contains("ohos"))
         || target.starts_with("mips-")
         || target.starts_with("mipsel-")
-        || target.starts_with("powerpc-")
+        || (target.starts_with("powerpc-") && !target.contains("macos9"))
         || target.starts_with("sparc-")
     {
         // 32-bit targets need to link libatomic.
@@ -488,6 +488,7 @@ fn main() {
         || target.contains("freebsd")
         || target.contains("windows-gnullvm")
         || target.contains("aix")
+        || target.contains("macos9")
         || target.contains("ohos")
     {
         "c++"
@@ -527,7 +528,7 @@ fn main() {
     }
 
     // libc++abi and libunwind have to be specified explicitly on AIX.
-    if target.contains("aix") {
+    if target.contains("aix") || target.contains("macos9") {
         println!("cargo:rustc-link-lib=c++abi");
         println!("cargo:rustc-link-lib=unwind");
     }

@@ -9,12 +9,12 @@
 //!
 //! [the book]: ../book/ch19-06-macros.html#procedural-macros-for-generating-code-from-attributes
 
-// Classic Mac OS runs no compiler, so it has no use for proc_macro, and on the 68000 (16-bit branch
-// displacements only) LLVM cannot assemble this crate's largest functions. Compile it empty there.
+// On the 68000 (16-bit branch displacements only) LLVM cannot assemble this crate's largest
+// functions, and no compiler runs there that could use them. Compile it empty for 68k classic Mac OS.
 // The compiler builds this file too (as rustc_proc_macro), with a bootstrap compiler that does not
 // know the name yet.
 #![cfg_attr(bootstrap, allow(unexpected_cfgs))]
-#![cfg(not(target_os = "macosclassic"))]
+#![cfg(not(all(target_os = "macosclassic", target_arch = "m68k")))]
 #![stable(feature = "proc_macro_lib", since = "1.15.0")]
 #![deny(missing_docs)]
 #![doc(
