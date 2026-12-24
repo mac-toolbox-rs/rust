@@ -12,6 +12,7 @@ use rustc_errors::emitter::HumanReadableErrorType;
 use rustc_macros::{Decodable, Encodable, StableHash};
 use rustc_span::{Span, Symbol};
 use rustc_structures::CrateType;
+use rustc_target::spec::LinkerFlavor;
 
 use crate::Session;
 use crate::config::{OutFileName, OutputFilenames};
@@ -139,7 +140,11 @@ pub fn filename_for_input(
 /// Checks if target supports crate_type as output
 pub fn invalid_output_for_target(sess: &Session, crate_type: CrateType) -> bool {
     if let CrateType::Cdylib | CrateType::Dylib | CrateType::ProcMacro = crate_type {
-        if !sess.target.dynamic_linking {
+        // Classic Mac OS has no dynamic linking of the standard library, but the PEF linker makes
+        // plug-ins, which is all that a proc macro has to be.
+        let plug_in =
+            crate_type == CrateType::ProcMacro && sess.target.linker_flavor == LinkerFlavor::PefLld;
+        if !sess.target.dynamic_linking && !plug_in {
             return true;
         }
         if sess.crt_static(Some(crate_type)) && !sess.target.crt_static_allows_dylibs {
