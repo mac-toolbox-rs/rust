@@ -52,9 +52,62 @@ fn load_metadata_with(
         .and_then(|mmap| try_slice_owned(mmap, |mmap| f(mmap)))
 }
 
+/// The contents of the metadata member of the rlib at `path`, without reading the other members.
+///
+/// `Mmap` reads the whole file into the heap where the system cannot map files, and the metadata
+/// keeps it there: for a program with many crates mostly object code that nothing looks at.
+/// `None` when the archive is not a plain one (or not readable), which is then read as a whole.
+#[cfg(target_os = "macosclassic")]
+fn read_metadata_member(path: &Path) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = File::open(path).ok()?;
+    let mut magic = [0; 8];
+    file.read_exact(&mut magic).ok()?;
+    if &magic != b"!<arch>\n" {
+        return None;
+    }
+    loop {
+        // Name (16 bytes), date (12), user (6), group (6), mode (8), size (10) and "`\n".
+        let mut header = [0; 60];
+        file.read_exact(&mut header).ok()?;
+        if &header[58..] != b"`\n" {
+            return None;
+        }
+        let mut size: u64 = str::from_utf8(&header[48..58]).ok()?.trim_end().parse().ok()?;
+        let padding = size & 1;
+        let mut name = header[..16].trim_ascii_end().to_vec();
+        if let Some(length) = name.strip_prefix(b"#1/") {
+            // The BSD form: the name comes before the contents.
+            let length: u64 = str::from_utf8(length).ok()?.parse().ok()?;
+            size = size.checked_sub(length)?;
+            name.clear();
+            Read::by_ref(&mut file).take(length).read_to_end(&mut name).ok()?;
+            name.truncate(name.iter().position(|&b| b == 0).unwrap_or(name.len()));
+        }
+        if name.strip_suffix(b"/").unwrap_or(&name) == METADATA_FILENAME.as_bytes() {
+            let mut data = Vec::new();
+            data.try_reserve_exact(usize::try_from(size).ok()?).ok()?;
+            file.take(size).read_to_end(&mut data).ok()?;
+            return (data.len() as u64 == size).then_some(data);
+        }
+        file.seek(SeekFrom::Current(i64::try_from(size + padding).ok()?)).ok()?;
+    }
+}
+
 impl MetadataLoader for DefaultMetadataLoader {
     fn get_rlib_metadata(&self, target: &Target, path: &Path) -> Result<OwnedSlice, String> {
         debug!("getting rlib metadata for {}", path.display());
+        #[cfg(target_os = "macosclassic")]
+        if let Some(member) = read_metadata_member(path) {
+            return try_slice_owned(member, |data| {
+                if target.is_like_aix {
+                    get_metadata_xcoff(path, data)
+                } else {
+                    search_for_section(path, data, ".rmeta")
+                }
+            });
+        }
         load_metadata_with(path, |data| {
             let archive = object::read::archive::ArchiveFile::parse(&*data)
                 .map_err(|e| format!("failed to parse rlib '{}': {}", path.display(), e))?;
