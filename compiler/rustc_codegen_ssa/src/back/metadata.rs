@@ -80,6 +80,9 @@ impl MetadataLoader for DefaultMetadataLoader {
 
     fn get_dylib_metadata(&self, target: &Target, path: &Path) -> Result<OwnedSlice, String> {
         debug!("getting dylib metadata for {}", path.display());
+        if target.os == Os::MacOsClassic {
+            return load_metadata_with(path, |data| get_plug_in_metadata(path, data));
+        }
         if target.is_like_aix {
             load_metadata_with(path, |data| {
                 let archive = object::read::archive::ArchiveFile::parse(&*data).map_err(|e| {
@@ -103,6 +106,27 @@ impl MetadataLoader for DefaultMetadataLoader {
             load_metadata_with(path, |data| search_for_section(path, data, ".rustc"))
         }
     }
+}
+
+/// Ends a classic Mac OS plug-in that has metadata.
+const PLUG_IN_METADATA_MAGIC: &[u8; 8] = b"RUSTMETA";
+
+/// Puts the object file with the metadata behind the PEF container of a classic Mac OS plug-in,
+/// then its size and `PLUG_IN_METADATA_MAGIC`.
+pub(super) fn append_plug_in_metadata(plug_in: &Path, object: &Path) -> std::io::Result<()> {
+    let data = std::fs::read(object)?;
+    let mut file = std::fs::OpenOptions::new().append(true).open(plug_in)?;
+    file.write_all(&data)?;
+    file.write_all(&(data.len() as u32).to_be_bytes())?;
+    file.write_all(PLUG_IN_METADATA_MAGIC)
+}
+
+fn get_plug_in_metadata<'a>(path: &Path, data: &'a [u8]) -> Result<&'a [u8], String> {
+    let missing = || format!("metadata not found in plug-in '{}'", path.display());
+    let rest = data.strip_suffix(PLUG_IN_METADATA_MAGIC).ok_or_else(missing)?;
+    let (rest, size) = rest.split_last_chunk::<4>().ok_or_else(missing)?;
+    let start = rest.len().checked_sub(u32::from_be_bytes(*size) as usize).ok_or_else(missing)?;
+    get_metadata_xcoff(path, &rest[start..])
 }
 
 pub(super) fn search_for_section<'a>(

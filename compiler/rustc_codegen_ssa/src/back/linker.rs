@@ -1990,10 +1990,11 @@ impl<'a> Linker for PefLinker<'a> {
             | LinkOutputKind::DynamicPicExe
             | LinkOutputKind::StaticNoPicExe
             | LinkOutputKind::StaticPicExe => {}
-            LinkOutputKind::DynamicDylib
-            | LinkOutputKind::StaticDylib
-            | LinkOutputKind::WasiReactorExe => {
-                self.sess.dcx().fatal("the PEF linker only links applications");
+            LinkOutputKind::DynamicDylib | LinkOutputKind::StaticDylib => {
+                self.link_arg("--shared");
+            }
+            LinkOutputKind::WasiReactorExe => {
+                self.sess.dcx().fatal("the PEF linker links applications and plug-ins");
             }
         }
     }
@@ -2046,13 +2047,17 @@ impl<'a> Linker for PefLinker<'a> {
 
     fn no_default_libraries(&mut self) {}
 
-    // An application exports nothing.
-    fn export_symbols(
-        &mut self,
-        _tmpdir: &Path,
-        _crate_type: CrateType,
-        _symbols: &[SymbolExport],
-    ) {
+    // An application exports nothing. A plug-in exports its symbols, but for the one of the
+    // metadata, which is not linked (`append_plug_in_metadata`).
+    fn export_symbols(&mut self, _tmpdir: &Path, crate_type: CrateType, symbols: &[SymbolExport]) {
+        if crate_type == CrateType::Executable {
+            return;
+        }
+        for symbol in symbols {
+            if !symbol.name.starts_with("rust_metadata_") {
+                self.link_arg(format!("--export={}", symbol.name));
+            }
+        }
     }
 
     fn windows_subsystem(&mut self, _subsystem: WindowsSubsystemKind) {}
