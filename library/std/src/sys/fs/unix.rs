@@ -2453,7 +2453,33 @@ mod cfm {
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(in crate::sys) use cfm::CachedFileMetadata;
 
-#[cfg(not(target_vendor = "apple"))]
+/// A Mac file has a resource fork and the Finder's type and creator beside its data. An
+/// application is one only with them.
+#[cfg(target_os = "macosclassic")]
+pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
+    let (mut reader, reader_metadata) = open_from(from)?;
+    let (mut writer, _) = open_to_and_set_permissions(to, &reader_metadata)?;
+    let bytes = io::copy(&mut reader, &mut writer)?;
+    drop((reader, writer));
+
+    let fork = |path: &Path| path.join("..namedfork/rsrc");
+    let mut resources = crate::fs::File::open(fork(from))?;
+    // The new file has an empty one. One that was there keeps nothing of its old resources.
+    let mut options = crate::fs::OpenOptions::new();
+    io::copy(&mut resources, &mut options.write(true).truncate(true).open(fork(to))?)?;
+
+    let info = run_path_with_cstr(from, &|path| {
+        let mut info = [0u8; 16];
+        cvt(unsafe { libc::mac_get_finder_info(path.as_ptr(), info.as_mut_ptr().cast()) })?;
+        Ok(info)
+    })?;
+    run_path_with_cstr(to, &|path| {
+        cvt(unsafe { libc::mac_set_finder_info(path.as_ptr(), info.as_ptr().cast()) })
+    })?;
+    Ok(bytes)
+}
+
+#[cfg(not(any(target_vendor = "apple", target_os = "macosclassic")))]
 pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
     let (reader, reader_metadata) = open_from(from)?;
     let (writer, writer_metadata) = open_to_and_set_permissions(to, &reader_metadata)?;

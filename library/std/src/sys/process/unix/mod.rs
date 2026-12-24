@@ -19,14 +19,17 @@ cfg_select! {
         mod vxworks;
         use vxworks as imp;
     }
+    all(target_os = "macosclassic", target_arch = "powerpc") => {
+        mod macosclassic;
+        use macosclassic as imp;
+    }
     any(
         target_os = "espidf",
         target_os = "horizon",
         target_os = "vita",
         target_os = "nuttx",
         target_os = "l4re",
-        // Classic Mac OS runs one application in its partition; the C library has no fork or
-        // exec (they fail with ENOSYS), so Command fails with Unsupported here.
+        // On 68k the C library starts no programs: Command fails with Unsupported.
         target_os = "macosclassic"
     ) => {
         mod unsupported;
