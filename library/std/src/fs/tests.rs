@@ -195,6 +195,7 @@ fn file_test_io_seek_and_write() {
         target_os = "solaris",
         target_os = "android",
         target_vendor = "apple",
+        all(target_os = "macosclassic", target_arch = "powerpc"),
     )),
     should_panic
 )]
@@ -231,6 +232,7 @@ fn file_lock_multiple_shared() {
         target_os = "solaris",
         target_os = "android",
         target_vendor = "apple",
+        all(target_os = "macosclassic", target_arch = "powerpc"),
     )),
     should_panic
 )]
@@ -268,6 +270,7 @@ fn file_lock_blocking() {
         target_os = "solaris",
         target_os = "android",
         target_vendor = "apple",
+        all(target_os = "macosclassic", target_arch = "powerpc"),
     )),
     should_panic
 )]
@@ -302,6 +305,7 @@ fn file_lock_drop() {
         target_os = "solaris",
         target_os = "android",
         target_vendor = "apple",
+        all(target_os = "macosclassic", target_arch = "powerpc"),
     )),
     should_panic
 )]
@@ -338,6 +342,7 @@ fn file_lock_dup() {
         target_os = "solaris",
         target_os = "android",
         target_vendor = "apple",
+        all(target_os = "macosclassic", target_arch = "powerpc"),
     )),
     should_panic
 )]

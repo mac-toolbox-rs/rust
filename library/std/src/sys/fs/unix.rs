@@ -1399,6 +1399,7 @@ impl File {
                 target_os = "android",
                 target_os = "redox",
                 target_vendor = "apple",
+                all(target_os = "macosclassic", target_arch = "powerpc"),
             ) => {
                 cvt(unsafe { libc::flock(self.as_raw_fd(), libc::LOCK_EX) })?;
                 Ok(())
@@ -1424,6 +1425,7 @@ impl File {
                 target_os = "android",
                 target_os = "redox",
                 target_vendor = "apple",
+                all(target_os = "macosclassic", target_arch = "powerpc"),
             ) => {
                 cvt(unsafe { libc::flock(self.as_raw_fd(), libc::LOCK_SH) })?;
                 Ok(())
@@ -1449,6 +1451,7 @@ impl File {
                 target_os = "android",
                 target_os = "redox",
                 target_vendor = "apple",
+                all(target_os = "macosclassic", target_arch = "powerpc"),
             ) => {
                 let result =
                     cvt(unsafe { libc::flock(self.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) });
@@ -1486,6 +1489,7 @@ impl File {
                 target_os = "android",
                 target_os = "redox",
                 target_vendor = "apple",
+                all(target_os = "macosclassic", target_arch = "powerpc"),
             ) => {
                 let result =
                     cvt(unsafe { libc::flock(self.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) });
@@ -1523,6 +1527,7 @@ impl File {
                 target_os = "android",
                 target_os = "redox",
                 target_vendor = "apple",
+                all(target_os = "macosclassic", target_arch = "powerpc"),
             ) => {
                 cvt(unsafe { libc::flock(self.as_raw_fd(), libc::LOCK_UN) })?;
                 Ok(())
@@ -2457,16 +2462,39 @@ pub(in crate::sys) use cfm::CachedFileMetadata;
 /// application is one only with them.
 #[cfg(target_os = "macosclassic")]
 pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
-    let (mut reader, reader_metadata) = open_from(from)?;
-    let (mut writer, _) = open_to_and_set_permissions(to, &reader_metadata)?;
-    let bytes = io::copy(&mut reader, &mut writer)?;
-    drop((reader, writer));
+    use crate::fs::{File, OpenOptions};
+    use crate::io::{Read, Write};
 
+    let (reader, reader_metadata) = open_from(from)?;
+
+    // A read of 8 KB takes a Mac almost as long as one of 64 KB. A small Mac may not have the
+    // memory for the large buffer.
+    let mut size = reader_metadata.len().clamp(8 * 1024, 256 * 1024) as usize;
+    let mut buffer = Vec::new();
+    while size > 8 * 1024 && buffer.try_reserve_exact(size).is_err() {
+        size = (size / 2).max(8 * 1024);
+    }
+    buffer.resize(size, 0u8);
+    let mut copy_fork = |mut reader: File, mut writer: File| -> io::Result<u64> {
+        let mut bytes = 0;
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => return Ok(bytes),
+                Ok(n) => {
+                    writer.write_all(&buffer[..n])?;
+                    bytes += n as u64;
+                }
+                Err(e) if e.is_interrupted() => {}
+                Err(e) => return Err(e),
+            }
+        }
+    };
+
+    let bytes = copy_fork(reader, File::create(to)?)?;
     let fork = |path: &Path| path.join("..namedfork/rsrc");
-    let mut resources = crate::fs::File::open(fork(from))?;
     // The new file has an empty one. One that was there keeps nothing of its old resources.
-    let mut options = crate::fs::OpenOptions::new();
-    io::copy(&mut resources, &mut options.write(true).truncate(true).open(fork(to))?)?;
+    let resources = OpenOptions::new().write(true).truncate(true).open(fork(to))?;
+    copy_fork(File::open(fork(from))?, resources)?;
 
     let info = run_path_with_cstr(from, &|path| {
         let mut info = [0u8; 16];
@@ -2476,6 +2504,8 @@ pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
     run_path_with_cstr(to, &|path| {
         cvt(unsafe { libc::mac_set_finder_info(path.as_ptr(), info.as_ptr().cast()) })
     })?;
+    // Last: a file without write permission is locked, and nothing above could change it.
+    crate::fs::set_permissions(to, reader_metadata.permissions())?;
     Ok(bytes)
 }
 
