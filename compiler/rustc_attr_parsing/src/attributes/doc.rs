@@ -6,7 +6,7 @@ use rustc_attr_ir::{
     AttributeKind, CfgEntry, CfgHideShow, DocAttribute, DocCfgHideShow, DocCfgHideShowValue,
     DocInline, HideOrShow, NotableTraitColor,
 };
-use rustc_data_structures::fx::{FxHashSet, FxIndexMap, IndexEntry};
+use rustc_data_structures::fx::{FxHashSet, FxIndexMap, FxIndexSet, IndexEntry};
 use rustc_errors::{Applicability, MultiSpan, msg};
 use rustc_feature::AttributeStability;
 use rustc_lint_defs::builtin::{INVALID_DOC_ATTRIBUTES, UNUSED_ATTRIBUTES};
@@ -597,7 +597,9 @@ impl DocParser {
 
                     let mut cfg_hide_show = CfgHideShow { kind, values: FxIndexMap::default() };
 
-                    let mut cfg_names = FxHashSet::default();
+                    // In the order of the source: the metadata has it, and the order of a hash set
+                    // depends on the word size of the machine that the compiler runs on.
+                    let mut cfg_names = FxIndexSet::default();
                     let mut values = None;
                     for item in list.mixed() {
                         let MetaItemOrLitParser::MetaItemParser(sub_item) = item else {
@@ -652,7 +654,6 @@ impl DocParser {
                     }
 
                     let values = values.unwrap_or(DocCfgHideShow::new_with_only_key(item.span()));
-                    #[allow(rustc::potential_query_instability)]
                     for cfg_name in &cfg_names {
                         match cfg_hide_show.values.entry(*cfg_name) {
                             IndexEntry::Vacant(v) => {
