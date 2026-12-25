@@ -1248,7 +1248,9 @@ fn link_natively(
     // the expected format is lib<name>.a(libname.so) for the actual
     // dynamic library. So we link to a temporary .so file to be archived
     // at the final out_filename location
-    let should_archive = crate_type != CrateType::Executable && sess.target.is_like_aix;
+    let should_archive = crate_type != CrateType::Executable
+        && sess.target.is_like_aix
+        && sess.target.os != Os::MacOsClassic;
     let archive_member =
         should_archive.then(|| tmpdir.join(out_filename.file_name().unwrap()).with_extension("so"));
     let temp_filename = archive_member.as_deref().unwrap_or(out_filename);
@@ -1598,6 +1600,16 @@ fn link_natively(
         SplitDebuginfo::Packed => {
             link_dwarf_object(sess, compiled_modules, crate_info, out_filename)
         }
+    }
+
+    // The PEF linker does not keep sections that the program does not load. The metadata follows
+    // the PEF container, which the loader does not look at (`get_plug_in_metadata`).
+    if sess.target.os == Os::MacOsClassic
+        && matches!(crate_type, CrateType::Dylib | CrateType::ProcMacro)
+        && let Err(error) = super::metadata::append_plug_in_metadata(out_filename, &metadata_object)
+    {
+        sess.dcx()
+            .emit_fatal(diagnostics::FailedToWrite { path: out_filename.to_path_buf(), error });
     }
 
     let strip = sess.opts.cg.strip;
@@ -2783,7 +2795,9 @@ fn add_local_crate_metadata_objects(
             sess.dcx()
                 .emit_fatal(diagnostics::FailedToWrite { path: metadata_path.to_path_buf(), error })
         });
-        cmd.add_object(metadata_path);
+        if sess.target.os != Os::MacOsClassic {
+            cmd.add_object(metadata_path);
+        }
     }
 }
 

@@ -53,7 +53,11 @@ mod print_request;
 pub mod sigpipe;
 
 /// A recommended stack size for worker threads spawned within a session.
-pub const DEFAULT_STACK_SIZE: usize = 17 * 1024 * 1024;
+pub const DEFAULT_STACK_SIZE: usize = if cfg!(target_arch = "m68k") {
+    2 * 1024 * 1024 // a 68k Mac has little memory
+} else {
+    17 * 1024 * 1024
+};
 
 /// Special CPU name requesting the CPU of the current host.
 pub const NATIVE_CPU: &str = "native";

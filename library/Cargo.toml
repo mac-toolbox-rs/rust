@@ -85,7 +85,7 @@ rustflags = [
 # https://github.com/kirkbrauer/libc-classic-mac-aux, checked out as a sibling folder of this
 # repository. The path is absolute because cargo reaches this file through a
 # symbolic link (the sysroot's lib/rustlib/src/rust); change it to where your checkout is.
-libc = { path = "/Users/kirk/repos/classic-mac/projects/libc-classic-mac-aux" }
+libc = { path = "/Users/kirk/repos/classic-mac/projects/libc-classic-mac-aux/.claude/worktrees/m68k-align-int" }
 # See comments in `library/rustc-std-workspace-core/README.md` for what's going on here
 rustc-std-workspace-core = { path = 'rustc-std-workspace-core' }
 rustc-std-workspace-alloc = { path = 'rustc-std-workspace-alloc' }
