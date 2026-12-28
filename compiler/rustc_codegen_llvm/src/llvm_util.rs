@@ -32,7 +32,8 @@ static INIT: Once = Once::new();
 pub(crate) fn init(sess: &EarlySession) {
     unsafe {
         // Before we touch LLVM, make sure that multithreading is enabled.
-        if !llvm::LLVMIsMultithreaded().is_true() {
+        // The threads of a 68k Mac are cooperative: none starts to run inside a call of LLVM.
+        if !cfg!(target_arch = "m68k") && !llvm::LLVMIsMultithreaded().is_true() {
             bug!("LLVM compiled without support for threads");
         }
         INIT.call_once(|| {

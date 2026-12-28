@@ -2060,6 +2060,8 @@ crate::target_spec_enum! {
         ElfV2 = "elfv2",
         // AArch64
         Pauthtest = "pauthtest",
+        // M68k, classic Mac OS: 4-byte alignment
+        AlignInt = "align-int",
 
         Unspecified = "",
     }

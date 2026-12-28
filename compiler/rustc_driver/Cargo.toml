@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 
 [lib]
-crate-type = ["dylib"]
+crate-type = ["dylib", "rlib"]      # a Mac has no shared rustc_driver
 
 [dependencies]
 # tidy-alphabetical-start
