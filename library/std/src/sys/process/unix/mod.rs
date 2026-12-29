@@ -19,7 +19,7 @@ cfg_select! {
         mod vxworks;
         use vxworks as imp;
     }
-    all(target_os = "macosclassic", target_arch = "powerpc") => {
+    target_os = "macosclassic" => {
         mod macosclassic;
         use macosclassic as imp;
     }

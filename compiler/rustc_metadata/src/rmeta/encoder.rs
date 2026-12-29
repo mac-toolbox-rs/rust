@@ -1463,10 +1463,15 @@ impl<'tcx> EncodeContext<'tcx> {
             is_exported: tcx.effective_visibilities(()).is_exported(def_id),
             is_doc_hidden: false,
         };
+        // Only rustdoc needs the documentation, and a compiler on a Mac has all metadata in memory:
+        // a quarter less.
+        let small = tcx.sess.target.os == rustc_target::spec::Os::MacOsClassic;
         let attr_iter = tcx
             .hir_attrs(tcx.local_def_id_to_hir_id(def_id))
             .iter()
-            .filter(|attr| analyze_attr(*attr, &mut state));
+            .filter(|attr| {
+                analyze_attr(*attr, &mut state) && !(small && matches!(attr, Attribute::Parsed(AttributeKind::DocComment { .. })))
+            });
 
         self.table_writer().attributes(def_id, attr_iter);
 

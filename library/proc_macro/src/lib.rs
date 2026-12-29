@@ -10,11 +10,15 @@
 //! [the book]: ../book/ch19-06-macros.html#procedural-macros-for-generating-code-from-attributes
 
 // On the 68000 (16-bit branch displacements only) LLVM cannot assemble this crate's largest
-// functions, and no compiler runs there that could use them. Compile it empty for 68k classic Mac OS.
+// functions, and no compiler runs there that could use them. Compile it empty for a 68000 with
+// classic Mac OS; a compiler can run on a 68020 (`-C target-cpu=M68020`).
 // The compiler builds this file too (as rustc_proc_macro), with a bootstrap compiler that does not
 // know the name yet.
 #![cfg_attr(bootstrap, allow(unexpected_cfgs))]
-#![cfg(not(all(target_os = "macosclassic", target_arch = "m68k")))]
+#![cfg(any(
+    not(all(target_os = "macosclassic", target_arch = "m68k")),
+    target_feature = "isa-68020"
+))]
 #![stable(feature = "proc_macro_lib", since = "1.15.0")]
 #![deny(missing_docs)]
 #![doc(
